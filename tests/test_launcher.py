@@ -170,7 +170,7 @@ function global:python {
     )
     assert "--debug" in args
     assert ("--pool-retry-loop" in args) == (mode == "loop")
-    assert args[args.index("--upstream-timeout-seconds") + 1] == (120 if mode == "loop" else 600)
+    assert args[args.index("--upstream-timeout-seconds") + 1] == 600
     if mode in {"loop", "debug", "generic"}:
         assert "--opencode-config" not in args
     else:

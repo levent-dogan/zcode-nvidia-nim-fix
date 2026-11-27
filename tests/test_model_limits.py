@@ -17,6 +17,7 @@ from nvidia_nim_proxy.model_limits import MODEL_CONTEXT_LIMITS, model_limits
     ("nvidia/nemotron-3-nano-omni-30b-a3b-reasoning", 262144, 16384),
     ("moonshotai/kimi-k2.6", 262144, 16384),
     ("moonshotai/kimi-k3", 1048576, 16384),
+    ("moonshotai/kimi-k3.1-pro", 1048576, 16384),
     ("nvidia/nemotron-3-super-120b-a12b", 1048576, 16384),
     ("nvidia/nemotron-3-ultra-550b-a55b", 1048576, 16384),
     ("nvidia/nemotron-3.5-lightning-30b-a3b", 1048576, 16384),

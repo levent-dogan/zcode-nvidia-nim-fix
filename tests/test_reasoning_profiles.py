@@ -10,6 +10,28 @@ from nvidia_nim_proxy.sanitizer import ProviderContext, sanitize_chat_completion
 NIM = ProviderContext(provider_name="NVIDIA NIM")
 
 
+@pytest.mark.parametrize("effort, expected", [
+    (None, "max"), ("low", "low"), ("medium", "medium"), ("high", "high"), ("max", "max"),
+    ("unsupported", "max"),
+])
+@pytest.mark.parametrize("wrapper", [None, "extra_body", "extraBody"])
+def test_kimi_31_uses_its_own_supported_efforts(effort: str | None, expected: str, wrapper: str | None) -> None:
+    options: dict[str, Any] = {} if effort is None else {"reasoning_effort": effort}
+    body = {
+        "model": "moonshotai/kimi-k3.1-pro", "messages": [],
+        "temperature": 1, "top_p": 0.9, "presence_penalty": 0, "frequency_penalty": 0,
+        **({wrapper: options} if wrapper else options),
+    }
+    result = sanitize_chat_completion_body(body, NIM)
+    assert result.body == {
+        "model": "moonshotai/kimi-k3.1-pro", "messages": [], "temperature": 1,
+        "reasoning_effort": expected,
+    }
+    # K3.1 supports medium; the legacy K3 must not silently inherit that capability.
+    legacy = sanitize_chat_completion_body({"model": "moonshotai/kimi-k3", "reasoning_effort": "medium"}, NIM)
+    assert legacy.body["reasoning_effort"] == "max"
+
+
 @pytest.mark.parametrize("override,expected", [
     ({}, "high"),
     ({"reasoning_effort": "max"}, "high"),

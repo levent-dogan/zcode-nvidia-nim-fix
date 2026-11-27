@@ -9,6 +9,20 @@
         "baseURL": "http://127.0.0.1:18787/v1"
       },
       "models": {
+        "moonshotai/kimi-k3.1-pro": {
+          "name": "Kimi K3.1 Pro (max default)",
+          "reasoning": true,
+          "tool_call": true,
+          "interleaved": { "field": "reasoning_content" },
+          "limit": { "context": 1048576, "output": 16384 },
+          "options": { "reasoningEffort": "max" },
+          "variants": {
+            "low": { "reasoningEffort": "low" },
+            "medium": { "reasoningEffort": "medium" },
+            "high": { "reasoningEffort": "high" },
+            "max": { "reasoningEffort": "max" }
+          }
+        },
         "mistralai/mistral-large-4-1t-a52b": {
           "name": "Mistral Large 4 (proxy high default)",
           "reasoning": true,

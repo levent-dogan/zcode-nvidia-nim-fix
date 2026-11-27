@@ -108,6 +108,12 @@ def _merge_provider_models(
             "interleaved": {"field": "reasoning_content"},
             "limit": limits,
         }
+        if model == "moonshotai/kimi-k3.1-pro":
+            # Direct providers bypass the proxy's max-effort default.
+            models[model]["options"] = {"reasoningEffort": "max"}
+            models[model]["variants"] = {
+                effort: {"reasoningEffort": effort} for effort in ("low", "medium", "high", "max")
+            }
         changed += 1
     return changed
 

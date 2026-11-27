@@ -4,7 +4,7 @@ setlocal DisableDelayedExpansion
 pushd "%~dp0"
 if errorlevel 1 exit /b 1
 
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0run_proxy.ps1" -ApiKeyMode Pool -PoolRetryLoop -DebugMode -UpstreamTimeoutSeconds 120
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0run_proxy.ps1" -ApiKeyMode Pool -PoolRetryLoop -DebugMode -UpstreamTimeoutSeconds 600
 set "ProxyExitCode=%ERRORLEVEL%"
 
 popd

@@ -19,6 +19,8 @@ MODEL_CONTEXT_LIMITS = MappingProxyType({
     "mistralai/mistral-large-4-1t-a52b": 262144,
     "moonshotai/kimi-k2.6": 262144,
     "moonshotai/kimi-k3": 1048576,
+    # NVIDIA hosted API and model card verified 2026-11-18.
+    "moonshotai/kimi-k3.1-pro": 1048576,
     "nvidia/nemotron-3-super-120b-a12b": 1048576,
     "nvidia/nemotron-3-ultra-550b-a55b": 1048576,
     "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning": 262144,

@@ -779,6 +779,20 @@ def test_stream_prefix_scan_stops_after_bounded_sse_events() -> None:
     assert len(chunks) == 1
 
 
+def test_prefix_scan_forwards_only_leading_complete_comments() -> None:
+    heartbeat = b": waiting\r\n: still waiting\r\n\r\n"
+    content = b'data: {"choices":[{"delta":{"content":"<tool"}}]}\n\n'
+    more = b'data: {"choices":[{"delta":{"content":"_call>"}}]}\n\n'
+    chunks = iter([heartbeat[:-1], heartbeat[-1:] + content, b": later\n\n" + more])
+    forwarded: list[bytes] = []
+    scan = read_stream_prefix_for_tool_call_detection(
+        lambda _: next(chunks, b""), forward_comment=forwarded.append,
+    )
+    assert forwarded == [heartbeat]
+    assert scan.tool_call_text_leak
+    assert scan.buffered == content + b": later\n\n" + more
+
+
 def test_sse_tool_call_detection_joins_content_fragments() -> None:
     payload = (
         b'data: {"choices":[{"delta":{"content":"<tool"}}]}\n\n'

@@ -114,6 +114,7 @@ def test_real_http_pool_cycles_six_keys_and_sanitizes_requests() -> None:
     "model",
     [
         "moonshotai/kimi-k3",
+        "moonshotai/kimi-k3.1-pro",
         "nvidia/nemotron-3.5-super-vl-120b-a12b",
         "mistralai/mistral-large-4-1t-a52b",
         "deepseek-ai/deepseek-v4-flash-0731",
@@ -268,7 +269,7 @@ def test_reasoning_profiles_over_http_preserve_tools_and_responses(
     assert "max_completion_tokens" not in forwarded
     assert "Mapped NVIDIA NIM request keys: max_completion_tokens->max_tokens" in caplog.text
     assert "extra_body" not in forwarded
-    if model == "moonshotai/kimi-k3":
+    if model in ("moonshotai/kimi-k3", "moonshotai/kimi-k3.1-pro"):
         assert forwarded["reasoning_effort"] == "max"
     elif model in ("nvidia/nemotron-3.5-super-vl-120b-a12b", "mistralai/mistral-large-4-1t-a52b"):
         assert forwarded["reasoning_effort"] == "high"

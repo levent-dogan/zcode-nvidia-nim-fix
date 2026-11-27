@@ -42,6 +42,10 @@ NVIDIA_REASONING_PROFILES = {
         location="body", efforts=frozenset({"none", "low", "high"}), default="high",
     ),
     "moonshotai/kimi-k3": _KIMI_K3,
+    "moonshotai/kimi-k3.1-pro": ReasoningProfile(
+        location="body", efforts=frozenset({"low", "medium", "high", "max"}),
+        default="max", excluded_fields=_KIMI_K3.excluded_fields,
+    ),
     "z-ai/glm-5.3": _GLM_53,
     "z-ai/glm-5.3-flash": _GLM_53,
     "deepseek-ai/deepseek-v4-pro": _DEEPSEEK_V4,

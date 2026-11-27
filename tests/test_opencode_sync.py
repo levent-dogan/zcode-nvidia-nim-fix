@@ -343,9 +343,37 @@ def test_retired_free_endpoints_removed_from_all_seven_providers() -> None:
 
 
 def test_current_catalog_is_curated_without_embeddings_or_retired_ids() -> None:
-    ids = tuple(MODEL_CONTEXT_LIMITS) + ("nvidia/embed-qa-4", "moonshotai/kimi-k3.1-pro")
+    ids = tuple(MODEL_CONTEXT_LIMITS) + ("nvidia/embed-qa-4", "unknown/future-model")
     updated, changed = merge_models({}, ids, URL)
     models = updated["provider"]["nim-local"]["models"]
     assert set(models) == module.OPENCODE_CHAT_MODELS
-    assert changed == 15
+    assert changed == 16
     assert not set(models) & RETIRED_HOSTED_MODELS
+
+
+def test_kimi_31_added_to_pool_and_six_direct_providers_with_max_default() -> None:
+    model = "moonshotai/kimi-k3.1-pro"
+    config: dict[str, Any] = {"model": "keep/selected-model", "provider": {
+        pid: {
+            "npm": "@ai-sdk/openai-compatible",
+            "options": {
+                "baseURL": URL if pid == "nim-local" else module.DIRECT_BASE_URL,
+                "apiKey": "private-test-token",
+            }, "models": {},
+        } for pid in ("nim-local", *module.DIRECT_PROVIDER_IDS)
+    }}
+    updated, changed = merge_models(config, (model,), URL)
+    assert changed == 7
+    assert updated["model"] == config["model"]
+    for pid, provider in updated["provider"].items():
+        settings = provider["models"][model]
+        assert settings["options"] == {"reasoningEffort": "max"}
+        assert settings["variants"] == {
+            effort: {"reasoningEffort": effort} for effort in ("low", "medium", "high", "max")
+        }
+        assert settings["limit"] == {"context": 1048576, "output": 16384}
+        assert provider["options"] == config["provider"][pid]["options"]
+    assert merge_models(updated, (model,), URL) == (updated, 0)
+    custom = updated["provider"]["nim-local"]["models"][model]
+    custom["options"]["reasoningEffort"] = "medium"
+    assert merge_models(updated, (model,), URL) == (updated, 0)

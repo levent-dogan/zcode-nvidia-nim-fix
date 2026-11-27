@@ -9,6 +9,7 @@ import json
 import logging
 import math
 import os
+import re
 import select
 import socket
 import ssl
@@ -66,6 +67,7 @@ MAX_JSON_DEPTH = 128
 STREAM_CHUNK_SIZE = 8192
 STREAM_DIAGNOSTIC_SCAN_BYTES = 8 * 1024
 STREAM_DIAGNOSTIC_SCAN_EVENTS = 8
+SSE_COMMENT_EVENT = re.compile(rb"(?::[^\r\n]*\r?\n)+\r?\n")
 HOP_BY_HOP_RESPONSE_HEADERS = {
     "connection",
     "keep-alive",
@@ -429,38 +431,45 @@ def read_stream_prefix_for_tool_call_detection(
     read_chunk: Callable[[int], bytes],
     *,
     max_scan_bytes: int = STREAM_DIAGNOSTIC_SCAN_BYTES,
+    forward_comment: Callable[[bytes], None] | None = None,
 ) -> StreamPrefixScan:
     """Inspect a bounded SSE prefix for markup in assistant content only."""
 
     buffered = bytearray()
+    forwarded = 0
 
     while len(buffered) < max_scan_bytes:
         read_size = min(STREAM_CHUNK_SIZE, max_scan_bytes - len(buffered))
         chunk = read_chunk(read_size)
         if not chunk:
             return StreamPrefixScan(
-                buffered=bytes(buffered),
+                buffered=bytes(buffered[forwarded:]),
                 tool_call_text_leak=False,
                 upstream_exhausted=True,
             )
 
         buffered.extend(chunk)
         buffered_bytes = bytes(buffered)
+        # A leading SSE comment is a heartbeat, never assistant/tool content.
+        if forward_comment is not None:
+            while match := SSE_COMMENT_EVENT.match(buffered_bytes, forwarded):
+                forward_comment(match.group())
+                forwarded = match.end()
         if contains_tool_call_text_leak_in_sse(buffered_bytes):
             return StreamPrefixScan(
-                buffered=bytes(buffered),
+                buffered=buffered_bytes[forwarded:],
                 tool_call_text_leak=True,
                 upstream_exhausted=False,
             )
         if len(parse_completed_sse_events(buffered_bytes)) >= STREAM_DIAGNOSTIC_SCAN_EVENTS:
             return StreamPrefixScan(
-                buffered=bytes(buffered),
+                buffered=buffered_bytes[forwarded:],
                 tool_call_text_leak=False,
                 upstream_exhausted=False,
             )
 
     return StreamPrefixScan(
-        buffered=bytes(buffered),
+        buffered=bytes(buffered[forwarded:]),
         tool_call_text_leak=False,
         upstream_exhausted=False,
     )
@@ -1271,21 +1280,32 @@ class NIMProxyHandler(BaseHTTPRequestHandler):
             return
 
         if self.config.tool_call_text_mode == "diagnostic" and 200 <= upstream_response.status < 300:
-            prefix_scan = read_stream_prefix_for_tool_call_detection(upstream_response.read1)
-            if prefix_scan.tool_call_text_leak:
-                logger.warning(
-                    "Streaming response contains plain-text tool_call tags. "
-                    "Returning readable diagnostic response instead of raw tool-call markup."
-                )
-                self._send_tool_call_text_diagnostic(stream=True)
-                return
-
+            # Commit the accepted response before waiting for the model's first token.
             NIMProxyHandler._begin_client_response(self)
             self.send_response(upstream_response.status, upstream_response.reason)
             for header, value in upstream_response.getheaders():
                 if header.lower() not in HOP_BY_HOP_RESPONSE_HEADERS and header.lower() != "content-length":
                     self.send_header(header, value)
+            if not upstream_response.getheader("Content-Type"):
+                self.send_header("Content-Type", "text/event-stream")
             self.end_headers()
+            self.close_connection = True
+
+            def forward_comment(comment: bytes) -> None:
+                self.wfile.write(comment)
+                self.wfile.flush()
+
+            prefix_scan = read_stream_prefix_for_tool_call_detection(
+                upstream_response.read1, forward_comment=forward_comment,
+            )
+            if prefix_scan.tool_call_text_leak:
+                logger.warning(
+                    "Streaming response contains plain-text tool_call tags. "
+                    "Returning readable diagnostic response instead of raw tool-call markup."
+                )
+                self.wfile.write(build_tool_call_text_diagnostic_response(stream=True))
+                self.wfile.flush()
+                return
             if prefix_scan.buffered:
                 self.wfile.write(prefix_scan.buffered)
                 self.wfile.flush()
@@ -1296,7 +1316,6 @@ class NIMProxyHandler(BaseHTTPRequestHandler):
                     warn_on_tool_call_text=True,
                 )
 
-            self.close_connection = True
             return
 
         NIMProxyHandler._begin_client_response(self)

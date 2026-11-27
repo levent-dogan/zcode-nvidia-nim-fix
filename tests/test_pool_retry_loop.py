@@ -262,8 +262,41 @@ def test_transport_failure_only_retries_non_dns_non_tls(
             assert not seen and len(tried) == 1
 
 
-def test_truncated_sse_is_never_replayed_after_headers() -> None:
-    data = b'data: {"choices": []}\n\n'
+def test_diagnostic_pool_forwards_headers_and_heartbeat_before_model_output() -> None:
+    send_heartbeat = Event()
+    send_output = Event()
+    heartbeat = b": still working\r\n\r\n"
+    data = b'data: {"choices":[{"delta":{"content":"OK"}}]}\n\n' + DONE
+
+    def respond(handler: BaseHTTPRequestHandler, _: int) -> None:
+        handler.send_response(200)
+        handler.send_header("Content-Type", "text/event-stream")
+        handler.end_headers()
+        if not send_heartbeat.wait(6):
+            return
+        handler.wfile.write(heartbeat)
+        if send_output.wait(6):
+            handler.wfile.write(data)
+
+    with running_pool(respond) as (port, seen, _):
+        conn = send_request(port, stream=True)
+        try:
+            response = conn.getresponse()
+            assert response.status == 200
+            send_heartbeat.set()
+            assert response.read(len(heartbeat)) == heartbeat
+            send_output.set()
+            assert response.read() == data
+            assert seen == [KEYS[0]]
+        finally:
+            send_heartbeat.set()
+            send_output.set()
+            conn.close()
+
+
+@pytest.mark.parametrize("mode", ["pass", "diagnostic"])
+def test_truncated_sse_is_never_replayed_after_headers(mode: str) -> None:
+    data = b": waiting\n\n"
 
     def respond(handler: BaseHTTPRequestHandler, _: int) -> None:
         handler.send_response(200)
@@ -273,6 +306,6 @@ def test_truncated_sse_is_never_replayed_after_headers() -> None:
         handler.wfile.write(f"{len(data):X}\r\n".encode() + data + b"\r\n")
         # Closing without the terminating chunk makes the upstream read fail.
 
-    with running_pool(respond, tool_call_text_mode="pass") as (port, seen, _):
+    with running_pool(respond, tool_call_text_mode=mode) as (port, seen, _):
         assert complete_request(port, stream=True) == (200, data)
         assert seen == [KEYS[0]]
