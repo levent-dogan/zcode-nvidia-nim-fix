@@ -23,6 +23,7 @@ from nvidia_nim_proxy.server import (
     UpstreamAttempt,
     UpstreamRequest,
     build_health_payload,
+    build_server,
     build_tool_call_text_diagnostic_response,
     build_upstream_chat_request,
     contains_tool_call_text_leak,
@@ -867,4 +868,26 @@ def test_stream_relay_uses_incremental_read1() -> None:
 
 def test_threaded_server_uses_daemon_request_threads() -> None:
     assert NIMProxyServer.daemon_threads is True
-    assert NIMProxyServer.allow_reuse_address is True
+
+
+def test_proxy_rejects_second_listener_and_reopens_after_close(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    config = ProxyConfig("https://integrate.api.nvidia.com/v1", None, api_key_mode="client")
+    host = "127.0.0.1"
+    with build_server(host, 0, config) as first:
+        port = first.server_port
+        monkeypatch.setattr(sys, "argv", [
+            "proxy", "--host", host, "--port", str(port),
+            "--api-key-mode", "client", "--no-model-discovery",
+            "--upstream-base-url", config.upstream_base_url,
+        ])
+        with pytest.raises(SystemExit, match=f"Cannot listen on {host}:{port}") as error:
+            main()
+        message = str(error.value)
+        assert "NIM_PROXY_PORT" in message
+        if sys.platform == "win32":
+            assert f"Get-NetTCPConnection -State Listen -LocalPort {port}" in message
+            assert "excludedportrange" in message
+    with build_server(host, port, config) as restarted:
+        assert restarted.server_port == port

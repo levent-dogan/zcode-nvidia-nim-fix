@@ -38,7 +38,10 @@ param(
     [ValidateRange(30, 604800)]
     [int]$ModelRefreshSeconds = 21600,
 
-    [string]$OpenCodeConfig = ""
+    [string]$OpenCodeConfig = "",
+
+    [ValidateRange(1, 65535)]
+    [int]$Port
 )
 
 Set-StrictMode -Version Latest
@@ -184,7 +187,9 @@ $DisplayHost = if ([string]::IsNullOrWhiteSpace($env:NIM_PROXY_HOST)) {
 } else {
     $env:NIM_PROXY_HOST
 }
-$DisplayPort = if ([string]::IsNullOrWhiteSpace($env:NIM_PROXY_PORT)) {
+$DisplayPort = if ($PSBoundParameters.ContainsKey("Port")) {
+    $Port
+} elseif ([string]::IsNullOrWhiteSpace($env:NIM_PROXY_PORT)) {
     "18787"
 } else {
     $env:NIM_PROXY_PORT
@@ -211,6 +216,9 @@ $PythonArgs = @(
     "--max-5xx-failovers",
     $Max5xxFailovers
 )
+if ($PSBoundParameters.ContainsKey("Port")) {
+    $PythonArgs += @("--port", $Port)
+}
 if ($DebugMode.IsPresent) {
     $PythonArgs += "--debug"
 }

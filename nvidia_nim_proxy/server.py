@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import errno
 import http.client
 import ipaddress
 import json
@@ -212,8 +213,14 @@ class NIMProxyServer(ThreadingHTTPServer):
     """Threaded local server that does not block shutdown on active requests."""
 
     daemon_threads = True
-    allow_reuse_address = True
+    allow_reuse_address = not hasattr(socket, "SO_EXCLUSIVEADDRUSE")
     model_catalog: ModelCatalog | None = None
+
+    def server_bind(self) -> None:
+        # Windows SO_REUSEADDR can let two proxies listen on the same endpoint.
+        if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
 
     def server_close(self) -> None:
         if self.model_catalog is not None:
@@ -1625,11 +1632,22 @@ def main() -> None:
     try:
         server = build_server(args.host, args.port, config)
     except OSError as exc:
-        raise SystemExit(
-            f"Cannot listen on {args.host}:{args.port} ({type(exc).__name__}). "
-            "Check whether the port is in use or reserved by Windows, then set "
-            "NIM_PROXY_PORT to an available port and update the IDE base URL."
-        ) from None
+        winerror = getattr(exc, "winerror", None)
+        error = f"WinError {winerror}" if winerror is not None else type(exc).__name__
+        details = f"Cannot listen on {args.host}:{args.port} ({error})."
+        if winerror in {10013, 10048}:
+            details += (
+                f" Check the listener: Get-NetTCPConnection -State Listen -LocalPort {args.port}."
+                " If none is shown, check Windows port exclusions:"
+                " netsh interface ipv4 show excludedportrange protocol=tcp."
+            )
+        elif exc.errno in {errno.EADDRINUSE, errno.EACCES}:
+            details += " Check whether the port is occupied or restricted."
+        details += (
+            " Stop the existing proxy, or set NIM_PROXY_PORT to an available port"
+            " and update the IDE's local base URL to match."
+        )
+        raise SystemExit(details) from None
     if catalog is not None:
         catalog.start()
         logger.info("Model discovery enabled: background refresh every %s seconds", args.model_refresh_seconds)

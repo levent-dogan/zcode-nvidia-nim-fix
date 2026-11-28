@@ -348,9 +348,25 @@ start_proxy_pool_debug.bat
 start_proxy_client_debug.bat
 ```
 
-The Pool launcher reads `.env`; the Client launcher forwards each client's NVIDIA key. Both use a 600-second upstream timeout and port `18787`. Stop the running proxy with `Ctrl+C` before switching modes. A saved OpenCode credential must match the newly selected mode. For no OpenCode file writes or another config path, call `run_proxy.ps1` directly:
+The Pool launcher reads `.env`; the Client launcher forwards each client's NVIDIA key. Both use a 600-second upstream timeout and default to port `18787`. Stop the running proxy with `Ctrl+C` before switching modes. A saved OpenCode credential must match the newly selected mode.
 
-On Windows, `WinError 10013` during startup can mean the listening port is reserved even when no process owns it. Check with `netsh interface ipv4 show excludedportrange protocol=tcp`. The old default, `8787`, may fall inside a Windows-reserved range; the new default is `18787`. To override it for the current PowerShell session, set `$env:NIM_PROXY_PORT='18788'` before starting the proxy and update every IDE's local base URL to match (for example `http://127.0.0.1:18788/v1`). Do not delete Windows port reservations to fix this. If OpenCode sync is enabled, update `provider.nim-local.options.baseURL` in your private OpenCode config before restarting; direct NVIDIA providers keep their public URL.
+If startup reports `WinError 10013` or `10048`, check whether another process is listening. If no listener appears, check Windows's excluded port ranges:
+
+```powershell
+Get-NetTCPConnection -State Listen -LocalPort 18787 -ErrorAction SilentlyContinue
+netsh interface ipv4 show excludedportrange protocol=tcp
+```
+
+If the port stays unavailable, choose a free port for this PowerShell session:
+
+```powershell
+$env:NIM_PROXY_PORT = '18788'
+.\start_proxy_pool_debug.bat
+```
+
+Set the IDE's local base URL to `http://127.0.0.1:18788/v1`. For OpenCode, edit only `provider.nim-local.options.baseURL` in your private config and reopen the app. Model sync does not rewrite an existing provider URL; direct NVIDIA providers keep their public URL. Alternatively, use `-Port 18788` for a one-run override with `run_proxy.ps1`.
+
+For no OpenCode file writes or another config path, call `run_proxy.ps1` directly:
 
 ```powershell
 .\run_proxy.ps1 -ApiKeyMode Pool -DebugMode -UpstreamTimeoutSeconds 600
@@ -363,6 +379,7 @@ On Windows, `WinError 10013` during startup can mean the listening port is reser
 
 | Parameter | Default | Purpose |
 | --- | --- | --- |
+| `-Port` | `NIM_PROXY_PORT` or `18787` | Override the listening port for this run |
 | `-UpstreamTimeoutSeconds` | `300` | Wait for upstream to start responding; examples use `600` |
 | `-MaxConcurrentPerKey` | `1` | Active requests per key |
 | `-MaxQueuePerKey` | `4` | Waiting requests per key in Env/Client mode |

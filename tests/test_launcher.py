@@ -23,6 +23,7 @@ def launch(tmp_path: Path, parameters: str) -> subprocess.CompletedProcess[str]:
     activation.write_text("# Isolated test activation.\n", encoding="utf-8")
     script = r"""
     $env:NVIDIA_API_KEY = $null
+    $env:NIM_PROXY_PORT = $null
     function global:python {
         Write-Output ('LAUNCH_ARGS:' + (ConvertTo-Json -InputObject @($args) -Compress))
         $global:LASTEXITCODE = 0
@@ -88,12 +89,20 @@ def test_launcher_disables_discovery(tmp_path: Path) -> None:
     assert "--no-model-discovery" in args
 
 
+def test_launcher_forwards_explicit_port(tmp_path: Path) -> None:
+    result = launch(tmp_path, "-ApiKeyMode Client -Port 18788")
+    args = forwarded(result)
+    assert args[args.index("--port") + 1] == 18788
+    assert "http://127.0.0.1:18788/v1" in result.stdout
+
+
 @pytest.mark.parametrize(
     "parameters",
     [
         "-ApiKeyMode Client -DisableModelDiscovery -OpenCodeConfig opencode.json",
         "-ApiKeyMode Client -ModelRefreshSeconds 0",
         "-ApiKeyMode Client -PoolRetryLoop",
+        "-ApiKeyMode Client -Port 65536",
         "-ApiKeyMode Env",
     ],
 )
@@ -151,7 +160,10 @@ function global:python {
         "NIM_PROXY_CLIENT_KEY=test-local-secret\nNVIDIA_API_KEY_1=test-upstream-secret\n",
         encoding="utf-8",
     )
-    env = {**os.environ, "USERPROFILE": str(profile), "PROXY_TEST_EXIT_CODE": str(exit_code)}
+    env = {
+        **os.environ, "USERPROFILE": str(profile), "PROXY_TEST_EXIT_CODE": str(exit_code),
+        "NIM_PROXY_HOST": "127.0.0.1", "NIM_PROXY_PORT": "18788",
+    }
     command = [os.environ.get("COMSPEC", "cmd.exe"), "/d", "/v:off", "/c", str(repo / name)]
     if mode == "generic":
         command += ["-ApiKeyMode", "Client", "-DebugMode", "-UpstreamTimeoutSeconds", "600"]
@@ -165,6 +177,8 @@ function global:python {
         check=False,
     )
     args = forwarded(result, exit_code)
+    assert "http://127.0.0.1:18788/v1" in result.stdout
+    assert "--port" not in args  # The Python CLI inherits NIM_PROXY_PORT.
     assert args[args.index("--api-key-mode") + 1] == (
         "client" if mode in {"client", "generic"} else "pool"
     )
