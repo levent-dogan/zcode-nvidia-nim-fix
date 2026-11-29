@@ -405,6 +405,7 @@ Queue defaults are conservative. Higher concurrency can increase NVIDIA `429` re
 | NVIDIA `429` | Upstream rate or quota limit. In Pool mode the key cools down and another untried key may be selected. |
 | `504 proxy_queue_timeout` | Request waited past the configured queue limit; check active work and retry later. |
 | `504 upstream_timeout` | NVIDIA did not start responding before the upstream timeout; try a shorter request or another model. Client-side timeouts can be shorter than the proxy setting. |
+| OpenCode: `Timed out waiting for response headers` | OpenCode's default 5-minute header timer can expire before the proxy's 600-second upstream timeout. See the Pool setting below. |
 | NVIDIA `500`/`5xx` | Upstream error; Pool mode permits bounded failover before streaming starts. Repeated failures across keys may indicate model or platform availability trouble. |
 | `502 upstream_dns_error` / `gaierror` | This computer could not resolve the upstream hostname. No model request reached NVIDIA. Repair host DNS/network connectivity; changing keys, models or timeouts cannot fix DNS. The proxy does not fail over keys for this error. |
 | Plain-text `<tool_call>` shown as a diagnostic | The model returned text rather than structured OpenAI `tool_calls`; choose a model/profile supporting structured tools. |
@@ -413,6 +414,15 @@ Queue defaults are conservative. Higher concurrency can increase NVIDIA `429` re
 Same-key requests use FIFO queues; different healthy keys can work in parallel. In standard Pool mode, a key is tried at most once per request. NVIDIA `408`/`429` cools a key, `401`/`403` quarantines it until restart, and `400`/`404`/`422` does not trigger key switching. After an SSE stream starts, the proxy cannot safely retry it on another key. When standard failover is exhausted, the last upstream response is returned so the client sees its real status.
 
 `GET /health` exposes aggregate queue and pool counts, not credential values. Restarting the proxy clears its in-memory queue but does not erase NVIDIA rate limits or any in-flight work already sent upstream.
+
+For OpenCode Pool mode, set `headerTimeout: 900000` (15 minutes) on `nim-local`
+and reopen OpenCode after active work finishes. Use `provider.nim-local.options`
+with the [example configuration](examples/opencode.json), or
+`providers.nim-local.settings` with native
+[OpenCode 2 configuration](https://opencode.ai/docs/providers/#timeouts).
+Leave other providers unchanged. This is a client deadline, not a speedup:
+multiple upstream attempts may still exceed it. A fresh conversation or a lower
+reasoning effort can help if long requests keep stalling.
 
 ### Full-Loop Pool Launcher
 
